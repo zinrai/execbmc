@@ -96,6 +96,10 @@ behave exactly as in a shell.
 `power_status` follows the pgrep exit code convention: exit 0 means powered
 on, exit 1 means powered off, any other exit code is an error.
 
+`power_on` and `power_off` run only when `power_status` reports the other
+state. A request for the state the machine is already in succeeds without
+running a command, so repeating a request is safe.
+
 `power_on` must detach the machine (setsid or equivalent) and return
 promptly. execbmc waits only for the command to exit and never manages the
 machine process. Stopping execbmc does not affect the machine's power state.

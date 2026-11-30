@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,7 +40,7 @@ func TestExecChassisReturnsWhenShellExits(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	t.Cleanup(func() { killPIDFile(t, pidFile) })
 	c := &execChassis{
-		commands: commandLines{PowerOn: "sleep 10 & echo $! > " + pidFile},
+		commands: commandLines{PowerStatus: "false", PowerOn: "sleep 10 & echo $! > " + pidFile},
 		timeout:  cfg.commandTimeout(),
 		boot:     newBootdevStore(cfg.BootdevPath),
 	}
@@ -86,6 +87,9 @@ func recordingChassis(t *testing.T) (*execChassis, func() []string) {
 	}
 	ops := func() []string {
 		data, err := os.ReadFile(rec)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			t.Fatalf("read record: %v", err)
 		}
@@ -103,6 +107,43 @@ func TestExecChassisPowerCycleFallback(t *testing.T) {
 	if got := ops(); len(got) != 2 || got[0] != "off" || got[1] != "on" {
 		t.Fatalf("op sequence = %v, want [off on]", got)
 	}
+}
+
+func TestExecChassisSetPowerSkipsCurrentState(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		c, ops := recordingChassis(t)
+		c.commands.PowerStatus = powerStatusReporting(on)
+		if err := c.SetPower(context.Background(), on); err != nil {
+			t.Fatalf("SetPower(%t) with power already %t: %v", on, on, err)
+		}
+		if got := ops(); len(got) != 0 {
+			t.Fatalf("SetPower(%t) with power already %t ran %v, want nothing", on, on, got)
+		}
+	}
+}
+
+func TestExecChassisSetPowerRunsOnStateChange(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		c, ops := recordingChassis(t)
+		c.commands.PowerStatus = powerStatusReporting(!on)
+		if err := c.SetPower(context.Background(), on); err != nil {
+			t.Fatalf("SetPower(%t) with power %t: %v", on, !on, err)
+		}
+		want := "off"
+		if on {
+			want = "on"
+		}
+		if got := ops(); len(got) != 1 || got[0] != want {
+			t.Fatalf("SetPower(%t) with power %t ran %v, want [%s]", on, !on, got, want)
+		}
+	}
+}
+
+func powerStatusReporting(on bool) string {
+	if on {
+		return "true"
+	}
+	return "false"
 }
 
 // Without reset, ColdReset falls back to a power cycle.

@@ -172,7 +172,7 @@ func TestRedfishResetSurvivesClientDisconnect(t *testing.T) {
 	cfg, _ := testConfig(t)
 	done := filepath.Join(t.TempDir(), "done")
 	chassis := &execChassis{
-		commands: commandLines{PowerOn: "sleep 1; touch " + done},
+		commands: commandLines{PowerStatus: "false", PowerOn: "sleep 1; touch " + done},
 		timeout:  cfg.commandTimeout(),
 		boot:     newBootdevStore(cfg.BootdevPath),
 	}

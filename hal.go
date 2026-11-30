@@ -138,7 +138,18 @@ func (c *execChassis) PowerState(ctx context.Context) (bool, error) {
 	}
 }
 
+// Not unconditional: a request for the state the machine is already in would
+// then depend on the command, such as a second machine started on the same
+// resources, or pkill exiting 1 on a stopped one.
 func (c *execChassis) SetPower(ctx context.Context, on bool) error {
+	current, err := c.PowerState(ctx)
+	if err != nil {
+		return err
+	}
+	if current == on {
+		slog.Info("power_unchanged", "on", on)
+		return nil
+	}
 	if on {
 		return c.runOK(ctx, "power_on", c.commands.PowerOn)
 	}
