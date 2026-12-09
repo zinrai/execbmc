@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bougou/go-ipmi/pkg/hal"
@@ -74,6 +75,9 @@ type execChassis struct {
 	commands commandLines
 	timeout  time.Duration
 	boot     *bootdevStore
+	// One power operation at a time, as on a BMC: two requests to power on
+	// would both find the machine off and both start it.
+	power sync.Mutex
 }
 
 func (c *execChassis) run(ctx context.Context, op string, command string) (int, error) {
@@ -142,6 +146,9 @@ func (c *execChassis) PowerState(ctx context.Context) (bool, error) {
 // then depend on the command, such as a second machine started on the same
 // resources, or pkill exiting 1 on a stopped one.
 func (c *execChassis) SetPower(ctx context.Context, on bool) error {
+	c.power.Lock()
+	defer c.power.Unlock()
+
 	current, err := c.PowerState(ctx)
 	if err != nil {
 		return err
@@ -157,6 +164,13 @@ func (c *execChassis) SetPower(ctx context.Context, on bool) error {
 }
 
 func (c *execChassis) PowerCycle(ctx context.Context) error {
+	c.power.Lock()
+	defer c.power.Unlock()
+
+	return c.powerCycle(ctx)
+}
+
+func (c *execChassis) powerCycle(ctx context.Context) error {
 	if c.commands.PowerCycle != "" {
 		return c.runOK(ctx, "power_cycle", c.commands.PowerCycle)
 	}
@@ -189,10 +203,13 @@ func (c *execChassis) waitPowerOff(ctx context.Context) error {
 }
 
 func (c *execChassis) ColdReset(ctx context.Context) error {
+	c.power.Lock()
+	defer c.power.Unlock()
+
 	if c.commands.Reset != "" {
 		return c.runOK(ctx, "reset", c.commands.Reset)
 	}
-	return c.PowerCycle(ctx)
+	return c.powerCycle(ctx)
 }
 
 // Not a warm reboot: go-ipmi maps IPMI soft shutdown (Chassis Control 0x05)
@@ -201,6 +218,9 @@ func (c *execChassis) WarmReset(ctx context.Context) error {
 	if c.commands.PowerSoft == "" {
 		return hal.ErrNotSupported
 	}
+	c.power.Lock()
+	defer c.power.Unlock()
+
 	return c.runOK(ctx, "power_soft", c.commands.PowerSoft)
 }
 

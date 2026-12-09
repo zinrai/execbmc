@@ -156,3 +156,33 @@ func TestExecChassisColdResetFallsBackToCycle(t *testing.T) {
 		t.Fatalf("op sequence = %v, want [off on]", got)
 	}
 }
+
+// A machine whose power on takes a moment: the state file appears only once
+// the command has finished, so a second request arriving meanwhile still
+// reads the machine as off.
+func slowStartingChassis(t *testing.T) (*execChassis, func() []string) {
+	t.Helper()
+	c, ops := recordingChassis(t)
+	state := filepath.Join(t.TempDir(), "power")
+	c.commands.PowerStatus = "test -f " + state
+	c.commands.PowerOn = c.commands.PowerOn + "; sleep 0.3; touch " + state
+	return c, ops
+}
+
+func TestExecChassisPowerOnRequestedTwiceAtOnceRunsOnce(t *testing.T) {
+	c, ops := slowStartingChassis(t)
+
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { errs <- c.SetPower(context.Background(), true) }()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("SetPower: %v", err)
+		}
+	}
+
+	if got := ops(); len(got) != 1 || got[0] != "on" {
+		t.Fatalf("op sequence = %v, want [on]", got)
+	}
+}
