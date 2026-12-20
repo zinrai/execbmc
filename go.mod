@@ -2,7 +2,7 @@ module github.com/zinrai/execbmc
 
 go 1.26.0
 
-require github.com/bougou/go-ipmi v0.9.2
+require github.com/bougou/go-ipmi v0.9.3
 
 require (
 	github.com/google/uuid v1.1.2 // indirect
